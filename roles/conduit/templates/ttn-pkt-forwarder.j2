@@ -22,6 +22,10 @@ conf_dir=/var/config/lora
 pkt_fwd_log=/var/log/lora-pkt-fwd.log
 pkt_fwd_pidfile=/var/run/lora-pkt-fwd.pid
 
+# Debian's start-stop-daemon, by full path: the busybox one in /sbin,
+# which comes first in PATH, ignores --retry.
+start_stop_daemon=/usr/sbin/start-stop-daemon
+
 port1=/sys/devices/platform/mts-io/ap1
 port2=/sys/devices/platform/mts-io/ap2
 
@@ -119,14 +123,16 @@ do_start() {
 
     echo -n "Starting $NAME: "
     # start packet forwarder
-    start-stop-daemon --start --background --make-pidfile \
+    ${start_stop_daemon} --start --background --make-pidfile \
         --pidfile $pkt_fwd_pidfile --exec $pkt_fwd -- ${cmd}
     echo "OK"
 }
 
+# Stops every forwarder process, including one that has hung and
+# ignores QUIT: --retry ends with KILL.
 do_stop() {
     echo -n "Stopping $NAME: "
-    start-stop-daemon --stop --verbose --oknodo \
+    ${start_stop_daemon} --stop --verbose --oknodo \
 	-x $pkt_fwd --retry=QUIT/20/KILL/5 && \
 	echo "OK" || echo "FAIL"
     rm -f $pkt_fwd_pidfile

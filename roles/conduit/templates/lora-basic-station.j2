@@ -154,7 +154,9 @@ do_start() {
 
 do_stop() {
     echo -n "Stopping $NAME: "
-    start-stop-daemon --stop --quiet --oknodo --pidfile $pkt_fwd_pidfile --retry 5
+    # Debian's start-stop-daemon, by full path: the busybox one in
+    # /sbin ignores --retry, so a station that ignores TERM survives.
+    /usr/sbin/start-stop-daemon --stop --quiet --oknodo --pidfile $pkt_fwd_pidfile --retry 5
     rm -f $pkt_fwd_pidfile
     echo "OK"
 }
