@@ -289,9 +289,18 @@ def resolve_with_timeout(hostname, timeout=5):
     old_handler = signal.signal(signal.SIGALRM, handler)
     signal.alarm(timeout)  # seconds
 
+    # Python runs the alarm handler only after getaddrinfo() returns,
+    # which can be after it has already raised gaierror.  The
+    # handler's DNSTimeout would then be raised inside an except
+    # clause, which its sibling clauses don't catch.  Cancel the alarm
+    # in an inner block so a late DNSTimeout still reaches the outer
+    # handlers.
     ip_addr = None
     try:
-        ip_addr = socket.getaddrinfo(hostname, None, socket.AF_INET)[0][4][0]
+        try:
+            ip_addr = socket.getaddrinfo(hostname, None, socket.AF_INET)[0][4][0]
+        finally:
+            signal.alarm(0)
     except DNSTimeout as error:
         logging.error("resolve_with_timeout: Timeout resolving: %s: %s", hostname, error)
     except socket.gaierror as error:
@@ -299,7 +308,6 @@ def resolve_with_timeout(hostname, timeout=5):
     else:
         logging.debug("resolve_with_timeout: %s -> %s", hostname, ip_addr)
     finally:
-        signal.alarm(0)
         signal.signal(signal.SIGALRM, old_handler)
 
     return ip_addr
@@ -316,7 +324,12 @@ class Resolver(object):  # pylint: disable=too-few-public-methods,useless-object
 
     def resolve(self):
         """ Returns the address of hostname, or None if it was never found """
-        address = resolve_with_timeout(self.hostname, timeout=5)
+        try:
+            address = resolve_with_timeout(self.hostname, timeout=5)
+        except DNSTimeout as error:
+            # A late alarm can still land here; treat it as a failure
+            logging.error("Resolver: Timeout resolving %s: %s", self.hostname, error)
+            address = None
         if address is not None:
             self.address = address
         elif self.address is not None:
