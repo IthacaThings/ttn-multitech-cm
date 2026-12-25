@@ -58,6 +58,11 @@ The following setup must be set up performed on the Contduit:
   cellular
 - **cellular_keepalive_interval**: The LoRA keepalive interval when
   using cellular
+- **ppp0_mtu**: MTU of the cellular link, defaults to **1100**
+- **eth0_mtu**, **wlan0_mtu**: MTU of the Ethernet and WiFi
+  interfaces.  Not set by default, which leaves the driver's 1500.
+  The MTU is set before the interface comes up, so a change takes
+  effect at the next reboot
 - **mlinux_feed_suffix**: Appended to the mLinux version in the image
   and opkg feed URLs.  Defaults to **""**; **"-devel"** selects the
   test builds published by meta-ttni

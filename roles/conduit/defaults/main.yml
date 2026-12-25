@@ -138,12 +138,15 @@ static_nameservers:
   - 8.8.8.8
   - 8.8.4.4
 
-# In some cases the use of ssh tunnels and PathMTU cause issues, so
-# reduce the MTU of interfaces to avoid this issue.
+# The cellular link uses a reduced MTU because carrier networks often
+# tunnel traffic and break path MTU discovery, which can stall ssh.
 # See http://changelog.complete.org/archives/9335-ssh-suddenly-stops-communicating-with-some-hosts
-eth0_mtu: 1100
-wlan0_mtu: 1100
 ppp0_mtu: 1100
+# eth0_mtu and wlan0_mtu are not set by default, so those interfaces
+# keep the driver's MTU.  When set, the MTU is applied as the
+# interface comes up, so a change takes effect at the next reboot.
+# eth0_mtu: 1500
+# wlan0_mtu: 1500
 
 # Extra udhcpc options for DHCP interfaces. ifup already runs udhcpc
 # with -b, so if there is no lease after -t discovers (-T seconds
