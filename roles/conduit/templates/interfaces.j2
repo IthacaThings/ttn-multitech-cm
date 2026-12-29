@@ -23,7 +23,7 @@ iface eth0 inet {{ eth0_type }}
     post-up ln -sf {{ resolv_conf_static }} /etc/resolv.conf
 {% endif %}
 {% if eth0_mtu is defined and eth0_mtu %}
-    post-up ifconfig eth0 mtu {{ eth0_mtu }}
+    pre-up ip link set eth0 mtu {{ eth0_mtu }} || true
 {% endif %}
 {% if eth0_udhcpc_opts is defined and eth0_udhcpc_opts %}
     udhcpc_opts {{ eth0_udhcpc_opts }}
@@ -55,13 +55,13 @@ iface wlan0 inet {{ wlan0_type }}
     gateway {{ wlan0_gateway }}
 {% endif %}
 {% endif %}
-   post-up ln -sf /var/config/resolv.conf-static /etc/resolv.conf
+    post-up ln -sf {{ resolv_conf_static }} /etc/resolv.conf
+{% endif %}
 {% if wlan0_mtu is defined and wlan0_mtu %}
-    post-up ifconfig wlan0 mtu {{ wlan0_mtu }}
+    pre-up ip link set wlan0 mtu {{ wlan0_mtu }} || true
 {% endif %}
 {% if wlan0_udhcpc_opts is defined and wlan0_udhcpc_opts %}
     udhcpc_opts {{ wlan0_udhcpc_opts }}
-{% endif %}
 {% endif %}
     wpa-conf {{ wpa_conf }}
 {% if wpa_driver is defined and wpa_driver %}
