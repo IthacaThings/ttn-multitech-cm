@@ -106,6 +106,13 @@ find_binary() {
 
 do_start() {
 
+    # A start while the forwarder runs must do nothing: the reset below
+    # would stop the concentrator under it.
+    if ${start_stop_daemon} --status --pidfile $pkt_fwd_pidfile; then
+        echo "$NAME: already running"
+        return 0
+    fi
+
     case ${pkt_fwd} in
 	/opt/lora/*)
 	    echo -n "Resetting concentrator: "

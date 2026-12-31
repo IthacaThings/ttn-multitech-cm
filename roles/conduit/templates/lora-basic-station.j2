@@ -99,6 +99,13 @@ setup_mtcdt_2_1() {
 
 do_start() {
 
+    # A start while the station runs must do nothing: the steps below
+    # empty its run directory and reset the concentrator under it.
+    if /usr/sbin/start-stop-daemon --status --pidfile $pkt_fwd_pidfile; then
+        echo "$NAME: already running"
+        return 0
+    fi
+
     mkdir -p $run_dir/1
     rm -rf $run_dir/1/*
 
