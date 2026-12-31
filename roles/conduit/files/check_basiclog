@@ -51,6 +51,12 @@ def parse_args():
     group.add_argument("--lookback-time",
                        dest="lookback_time", default=2*60, type=int,
                        help="Look back this far in the log file")
+    group.add_argument("--settle-time",
+                       dest="settle_time", default=10*60, type=int,
+                       help="Ignore concentrator errors until the station has run this many seconds")
+    group.add_argument("--concentrator-errors",
+                       dest="concentrator_errors", default=5, type=int,
+                       help="Restart the station after this many clock errors in the lookback time")
 
     # Parse args
     options = parser.parse_args()
@@ -97,6 +103,10 @@ class LogCheck(object):
         self._time_now = datetime.datetime.now()
         self._time_utcnow = datetime.datetime.utcnow()
         self._time_lookback = self._time_now - datetime.timedelta(seconds=self._options.lookback_time)
+        self._station_pid = None
+        # concentrator errors seen in the lookback time, newest first
+        self._clock_errors = []
+        self._start_failures = []
 
     def pid_check(self):
         """ Check if the process is running """
@@ -107,13 +117,41 @@ class LogCheck(object):
                 line = filep.read().strip()
                 lora_pid = int(line)
             logging.debug("Read %s: '%s': %d", self._options.pidfile, line, lora_pid)
-            if lora_pid is not None:
-                return psutil.pid_exists(lora_pid)
+            if lora_pid is not None and psutil.pid_exists(lora_pid):
+                self._station_pid = lora_pid
+                return True
         except (IOError, ValueError, TypeError) as error:
             logging.debug("Read PID from %s: %s", self._options.pidfile, error)
             return False
 
         return False
+
+    def station_age(self):
+        """ Seconds the station process has run, or None """
+
+        if self._station_pid is None:
+            return None
+        try:
+            return time.time() - psutil.Process(self._station_pid).create_time()
+        except (psutil.Error, OSError):
+            return None
+
+    def concentrator_fault(self):
+        """
+        Status 1 if the concentrator isn't working: its start failed,
+        or its clock errors repeat. Right after the station starts its
+        clock estimate is far off and settles within minutes, so wait
+        until the station has run --settle-time seconds.
+        """
+
+        age = self.station_age()
+        if age is None or age < self._options.settle_time:
+            return None
+        if self._start_failures:
+            return (1, self._start_failures[0])
+        if len(self._clock_errors) >= self._options.concentrator_errors:
+            return (1, self._clock_errors[0])
+        return None
 
     def check(self):
         """ Perform the checks """
@@ -149,21 +187,34 @@ class LogCheck(object):
                 continue
             module = match.group('module')
             level = match.group('level')
-            msg = match.group('level')
+            msg = match.group('msg')
             timestamp = parser.parse(match.group('timestamp'), ignoretz=True)
             logging.info("Found timestamp: '%s'", line)
             if timestamp < look_back_to:
                 break
 
-            # If we see packers, we are good
-            if level == "INFO":
-                # Successful uplink or downlink
-                if module == "S2E" and msg.startswith("TX ") or msg.startswith("RX "):
-                    return retcode
+            # An uplink or downlink (RX lines are VERB, TX lines INFO)
+            # newer than any trouble means the radio works.
+            if module == "S2E" and (msg.startswith("TX ") or msg.startswith("RX ")):
+                return retcode
 
-                # Successful connection
+            # The concentrator's clock isn't running, or runs at the
+            # wrong rate; or it didn't start.
+            if module == "SYN" and level == "ERRO" and (
+                    "trigger count not ticking" in msg or
+                    "Repeated excessive clock drifts" in msg):
+                self._clock_errors.append(line)
+                continue
+            if module == "RAL" and level == "ERRO" and (
+                    msg.startswith("Concentrator start failed") or
+                    msg.startswith("ral_config failed")):
+                self._start_failures.append(line)
+                continue
+
+            if level == "INFO":
+                # Successful connection, unless the radio then failed
                 if module == "TCE" and msg.startswith("Infos: "):
-                    return retcode
+                    return self.concentrator_fault() or retcode
 
                 continue
 
@@ -183,7 +234,7 @@ class LogCheck(object):
 
                 continue
 
-        return retcode
+        return self.concentrator_fault() or retcode
 
     #
     #   This may not work in python 3
