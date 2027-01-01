@@ -99,6 +99,13 @@ setup_mtcdt_2_1() {
 
 do_start() {
 
+    # A start while the station runs must do nothing: the steps below
+    # empty its run directory and reset the concentrator under it.
+    if /usr/sbin/start-stop-daemon --status --pidfile $pkt_fwd_pidfile; then
+        echo "$NAME: already running"
+        return 0
+    fi
+
     mkdir -p $run_dir/1
     rm -rf $run_dir/1/*
 
@@ -144,7 +151,7 @@ do_start() {
     echo -n "Starting $NAME: "
 
     /usr/sbin/start-stop-daemon --chdir $run_dir/1 --background --start --make-pidfile \
-        --pidfile $pkt_fwd_pidfile --startas /bin/bash -- -c "exec $pkt_fwd $pkt_fwd_options &>>{{ basic_log_file }}"
+        --pidfile $pkt_fwd_pidfile --startas /bin/bash -- -c "exec $pkt_fwd $pkt_fwd_options &>>{{ basic_log_file }}" 9>&-
 
     renice -n -20 -p $(pgrep $(basename $pkt_fwd))
 
@@ -165,6 +172,16 @@ do_stop() {
 if [ "$ENABLED" != "yes" ]; then
     echo "$NAME: disabled in /etc/default"
     exit
+fi
+
+# Run one start, stop or restart at a time. The network hooks in
+# /etc/network/if-up.d and /etc/udhcpc.d can run restart while rc runs
+# start; without the lock one of them can reset the concentrator under
+# the forwarder the other has just started. The forwarder must not
+# inherit fd 9, or it would hold the lock for its whole life.
+if command -v flock >/dev/null; then
+    exec 9>/var/run/lora-basic-station.lock
+    flock 9
 fi
 
 do_log "Running with '${*}' on binary ${pkt_fwd}"
